@@ -36,9 +36,9 @@ namespace Halibut.Transport.Protocol
                             throw new Exception($"Encountered an unexpected message type {result.MessageType}");
 
                         totalBytesRead += result.Count;
-                        if (totalBytesRead > ControlMessageReader.MaxControlMessageLength)
+                        if (totalBytesRead > ControlMessageReader.MaxProtocolLineLength)
                         {
-                            throw new ProtocolException($"Text message exceeded the maximum length of {ControlMessageReader.MaxControlMessageLength} bytes.");
+                            throw new ProtocolException($"Text message exceeded the maximum length of {ControlMessageReader.MaxProtocolLineLength} bytes.");
                         }
 
                         sb.Append(Encoding.UTF8.GetString(buffer.Array!, 0, result.Count));

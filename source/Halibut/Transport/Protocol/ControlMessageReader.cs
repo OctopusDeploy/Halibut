@@ -11,11 +11,12 @@ namespace Halibut.Transport.Protocol
     internal class ControlMessageReader
     {
         /// <summary>
-        /// The maximum number of bytes, excluding the trailing "\r\n", accepted in a single control message line.
-        /// This covers identity lines (e.g. "MX-SUBSCRIBER 1.0 poll://...") and control messages (e.g. NEXT, PROCEED, END),
-        /// which are all short. The limit stops a remote peer from growing our memory by sending a line that never ends.
+        /// The maximum number of bytes accepted in a single protocol line, excluding the trailing "\r\n".
+        /// This covers identity lines (e.g. "MX-SUBSCRIBER 1.0 poll://..."), control messages (e.g. NEXT, PROCEED, END)
+        /// and the initial WebSocket text message, which are all short. The limit stops a remote peer from growing
+        /// our memory by sending a line that never ends.
         /// </summary>
-        internal const int MaxControlMessageLength = 8192;
+        internal const int MaxProtocolLineLength = 8192;
 
         HalibutTimeoutsAndLimits halibutTimeoutsAndLimits;
         IControlMessageObserver controlMessageObserver;
@@ -46,10 +47,10 @@ namespace Halibut.Transport.Protocol
             using var timeoutCts = GetCancellationTokenSourceFromStreamReadTimeoutAsync(stream);
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token, cancellationToken);
             var sb = new StringBuilder();
+            var nextByte = new byte[1];
 
             while (true)
             {
-                var nextByte = new byte[1];
                 var read = await stream.ReadAsync(nextByte, 0, nextByte.Length, linkedCts.Token);
                 if (read == 0)
                 {
@@ -75,9 +76,9 @@ namespace Halibut.Transport.Protocol
                     return sb.ToString();
                 }
 
-                if (sb.Length >= MaxControlMessageLength)
+                if (sb.Length >= MaxProtocolLineLength)
                 {
-                    throw new ProtocolException($"Control message exceeded the maximum length of {MaxControlMessageLength} bytes.");
+                    throw new ProtocolException($"Control message exceeded the maximum length of {MaxProtocolLineLength} bytes.");
                 }
 
                 sb.Append((char)nextByte[0]);
