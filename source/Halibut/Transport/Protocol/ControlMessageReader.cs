@@ -10,6 +10,13 @@ namespace Halibut.Transport.Protocol
 {
     internal class ControlMessageReader
     {
+        /// <summary>
+        /// The maximum number of bytes, excluding the trailing "\r\n", accepted in a single control message line.
+        /// This covers identity lines (e.g. "MX-SUBSCRIBER 1.0 poll://...") and control messages (e.g. NEXT, PROCEED, END),
+        /// which are all short. The limit stops a remote peer from growing our memory by sending a line that never ends.
+        /// </summary>
+        internal const int MaxControlMessageLength = 8192;
+
         HalibutTimeoutsAndLimits halibutTimeoutsAndLimits;
         IControlMessageObserver controlMessageObserver;
 
@@ -66,6 +73,11 @@ namespace Halibut.Transport.Protocol
 
                     // We have found the end of control message
                     return sb.ToString();
+                }
+
+                if (sb.Length >= MaxControlMessageLength)
+                {
+                    throw new ProtocolException($"Control message exceeded the maximum length of {MaxControlMessageLength} bytes.");
                 }
 
                 sb.Append((char)nextByte[0]);

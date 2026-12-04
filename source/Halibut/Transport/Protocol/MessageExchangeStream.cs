@@ -180,8 +180,10 @@ namespace Halibut.Transport.Protocol
                 log.Write(EventType.Error, "Response:");
                 log.Write(EventType.Error, line);
 
-                var remainingStreamData = await new StreamReader(stream, new UTF8Encoding(false)).ReadToEndAsync();
-                log.Write(EventType.Error, remainingStreamData);
+                // Only log a bounded amount of what follows, rather than buffering whatever the remote sends until it closes the stream.
+                var remainingStreamData = new char[ControlMessageReader.MaxControlMessageLength];
+                var charsRead = await new StreamReader(stream, new UTF8Encoding(false)).ReadBlockAsync(remainingStreamData, 0, remainingStreamData.Length);
+                log.Write(EventType.Error, new string(remainingStreamData, 0, charsRead));
 
                 throw;
             }
