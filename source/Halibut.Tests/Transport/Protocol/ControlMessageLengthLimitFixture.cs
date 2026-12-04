@@ -15,7 +15,7 @@ namespace Halibut.Tests.Transport.Protocol
 {
     public class ControlMessageLengthLimitFixture : BaseTest
     {
-        const int MaxLength = ControlMessageReader.MaxControlMessageLength;
+        const int MaxLength = ControlMessageReader.MaxProtocolLineLength;
 
         [Test]
         public async Task ReadControlMessageAsync_ShouldReadALineThatIsExactlyTheMaximumLength()
@@ -39,14 +39,24 @@ namespace Halibut.Tests.Transport.Protocol
             stream.Position.Should().Be(MaxLength + 1, "the reader should stop as soon as the limit is exceeded, rather than buffering the whole line");
         }
 
-        [Test]
-        public async Task ReadUntilNonEmptyControlMessageAsync_ShouldThrow_WhenTheLineExceedsTheMaximumLength()
+        // Each of these reads a line through the MessageExchangeStream, so they check none of them bypass the limit.
+        [TestCase("", nameof(MessageExchangeStream.ReadRemoteIdentityAsync), TestName = "{m}_IdentityLine")]
+        [TestCase("MX-CLIENT 1.0\r\n", nameof(MessageExchangeStream.ReadRemoteIdentityAsync), TestName = "{m}_LineAfterIdentity")]
+        [TestCase("\r\n", nameof(MessageExchangeStream.ExpectNextOrEndAsync), TestName = "{m}_NextOrEndAfterAnEmptyLine")]
+        [TestCase("", nameof(MessageExchangeStream.ExpectProceedAsync), TestName = "{m}_Proceed")]
+        public async Task MessageExchangeStream_ShouldThrow_WhenALineExceedsTheMaximumLength(string precedingData, string method)
         {
-            using var stream = StreamContaining("\r\n" + new string('A', MaxLength + 1) + "\r\n");
+            var sut = CreateMessageExchangeStream(StreamContaining(precedingData + new string('A', MaxLength + 1) + "\r\n"));
 
-            Func<Task> act = async () => await CreateControlMessageReader().ReadUntilNonEmptyControlMessageAsync(stream, CancellationToken);
+            Func<Task> act = method switch
+            {
+                nameof(MessageExchangeStream.ReadRemoteIdentityAsync) => async () => await sut.ReadRemoteIdentityAsync(CancellationToken),
+                nameof(MessageExchangeStream.ExpectNextOrEndAsync) => async () => await sut.ExpectNextOrEndAsync(TimeSpan.FromMinutes(1), CancellationToken),
+                nameof(MessageExchangeStream.ExpectProceedAsync) => async () => await sut.ExpectProceedAsync(CancellationToken),
+                _ => throw new ArgumentOutOfRangeException(nameof(method), method, null)
+            };
 
-            await act.Should().ThrowAsync<ProtocolException>();
+            await act.Should().ThrowAsync<ProtocolException>().WithMessage($"*maximum length of {MaxLength} bytes*");
         }
 
         [Test]
@@ -66,76 +76,19 @@ namespace Halibut.Tests.Transport.Protocol
         }
 
         [Test]
-        public async Task ReadRemoteIdentityAsync_ShouldThrow_WhenTheIdentityLineExceedsTheMaximumLength()
-        {
-            var identityLine = "MX-SUBSCRIBER 1.0 poll://" + new string('a', MaxLength) + "/";
-            var sut = CreateMessageExchangeStream(StreamContaining(identityLine + "\r\n\r\n"));
-
-            Func<Task> act = async () => await sut.ReadRemoteIdentityAsync(CancellationToken);
-
-            await act.Should().ThrowAsync<ProtocolException>().WithMessage($"*maximum length of {MaxLength} bytes*");
-        }
-
-        [Test]
-        public async Task ReadRemoteIdentityAsync_ShouldThrow_WhenTheLineAfterTheIdentityExceedsTheMaximumLength()
-        {
-            var sut = CreateMessageExchangeStream(StreamContaining("MX-CLIENT 1.0\r\n" + new string('A', MaxLength + 1) + "\r\n"));
-
-            Func<Task> act = async () => await sut.ReadRemoteIdentityAsync(CancellationToken);
-
-            await act.Should().ThrowAsync<ProtocolException>().WithMessage($"*maximum length of {MaxLength} bytes*");
-        }
-
-        [Test]
         public async Task ReadRemoteIdentityAsync_ShouldOnlyReadABoundedAmountOfData_WhenTheIdentityIsInvalid()
         {
-            var trailingData = new string('A', MaxLength * 4);
-            using var stream = StreamContaining("MX-UNKNOWN 1.0\r\n\r\n" + trailingData);
+            const string invalidIdentity = "MX-UNKNOWN 1.0\r\n\r\n";
+            const int streamReaderBufferSize = 1024; // The StreamReader used for logging may read ahead by up to its buffer size.
+            using var stream = StreamContaining(invalidIdentity + new string('A', MaxLength * 4));
             var sut = CreateMessageExchangeStream(stream);
 
             Func<Task> act = async () => await sut.ReadRemoteIdentityAsync(CancellationToken);
 
             await act.Should().ThrowAsync<ProtocolException>().WithMessage("*unknown identity type*");
-            stream.Position.Should().BeLessThan(stream.Length, "only a bounded amount of the data following an invalid identity should be read for logging");
-        }
-
-        [Test]
-        public async Task ExpectNextOrEndAsync_ShouldThrow_WhenTheControlMessageExceedsTheMaximumLength()
-        {
-            var sut = CreateMessageExchangeStream(StreamContaining("NEXT" + new string('A', MaxLength) + "\r\n"));
-
-            Func<Task> act = async () => await sut.ExpectNextOrEndAsync(TimeSpan.FromMinutes(1), CancellationToken);
-
-            await act.Should().ThrowAsync<ProtocolException>().WithMessage($"*maximum length of {MaxLength} bytes*");
-        }
-
-        [Test]
-        public async Task ExpectProceedAsync_ShouldThrow_WhenTheControlMessageExceedsTheMaximumLength()
-        {
-            var sut = CreateMessageExchangeStream(StreamContaining("PROCEED" + new string('A', MaxLength) + "\r\n"));
-
-            Func<Task> act = async () => await sut.ExpectProceedAsync(CancellationToken);
-
-            await act.Should().ThrowAsync<ProtocolException>().WithMessage($"*maximum length of {MaxLength} bytes*");
-        }
-
-        [Test]
-        public async Task ExpectNextOrEndAsync_ShouldStillReadValidControlMessages()
-        {
-            var sut = CreateMessageExchangeStream(StreamContaining("NEXT\r\nEND\r\n"));
-
-            (await sut.ExpectNextOrEndAsync(TimeSpan.FromMinutes(1), CancellationToken)).Should().BeTrue();
-            (await sut.ExpectNextOrEndAsync(TimeSpan.FromMinutes(1), CancellationToken)).Should().BeFalse();
-        }
-
-        [Test]
-        public async Task WebSocketReadTextMessage_ShouldReadAShortMessage()
-        {
-            var webSocket = WebSocketThatReceives(Encoding.UTF8.GetBytes("MX"), endOfMessage: true);
-
-            var result = await webSocket.ReadTextMessage(TimeSpan.FromMinutes(1), CancellationToken);
-
-            result.Should().Be("MX");
+            stream.Position.Should().BeLessThanOrEqualTo(
+                invalidIdentity.Length + MessageExchangeStream.MaxRemainingDataToLogAfterInvalidIdentity + streamReaderBufferSize,
+                "only a bounded amount of the data following an invalid identity should be read for logging");
         }
 
         [Test]

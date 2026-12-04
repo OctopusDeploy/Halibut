@@ -21,6 +21,7 @@ namespace Halibut.Transport.Protocol
         const string MxClient = "MX-CLIENT";
         const string MxSubscriber = "MX-SUBSCRIBER";
         const string MxServer = "MX-SERVER";
+        internal const int MaxRemainingDataToLogAfterInvalidIdentity = 8192; // chars
 
         readonly RewindableBufferStream stream;
         readonly ILog log;
@@ -180,9 +181,10 @@ namespace Halibut.Transport.Protocol
                 log.Write(EventType.Error, "Response:");
                 log.Write(EventType.Error, line);
 
-                // Only log a bounded amount of what follows, rather than buffering whatever the remote sends until it closes the stream.
-                var remainingStreamData = new char[ControlMessageReader.MaxControlMessageLength];
-                var charsRead = await new StreamReader(stream, new UTF8Encoding(false)).ReadBlockAsync(remainingStreamData, 0, remainingStreamData.Length);
+                // Log a bounded amount of whatever has already arrived. A single read neither buffers everything the remote
+                // sends until it closes the stream, nor waits for more data from a remote that holds the stream open.
+                var remainingStreamData = new char[MaxRemainingDataToLogAfterInvalidIdentity];
+                var charsRead = await new StreamReader(stream, new UTF8Encoding(false)).ReadAsync(remainingStreamData, 0, remainingStreamData.Length);
                 log.Write(EventType.Error, new string(remainingStreamData, 0, charsRead));
 
                 throw;
