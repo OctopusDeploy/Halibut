@@ -13,7 +13,9 @@
   <ItemGroup>
     <PackageReference Include="Nuke.Common" Version="10.1.0" />
     <PackageReference Include="NuGet.Packaging" Version="6.14.3" />
-    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.12" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" />
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageDownload Include="Octopus.OctoVersion.Tool" Version="[1.1.79]" />
     <PackageReference Include="JetBrains.dotMemoryUnit" Version="3.2.20220510" />
   </ItemGroup>
