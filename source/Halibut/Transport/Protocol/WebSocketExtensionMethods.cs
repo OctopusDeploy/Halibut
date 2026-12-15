@@ -18,6 +18,7 @@ namespace Halibut.Transport.Protocol
             context.AssertCanReadOrWrite();
             var sb = new StringBuilder();
             var buffer = new ArraySegment<byte>(new byte[10000]);
+            var totalBytesRead = 0;
 
             while (true)
             {
@@ -33,6 +34,12 @@ namespace Halibut.Transport.Protocol
 
                         if (result.MessageType != WebSocketMessageType.Text)
                             throw new Exception($"Encountered an unexpected message type {result.MessageType}");
+
+                        totalBytesRead += result.Count;
+                        if (totalBytesRead > ControlMessageReader.MaxProtocolLineLength)
+                        {
+                            throw new ProtocolException($"Text message exceeded the maximum length of {ControlMessageReader.MaxProtocolLineLength} bytes.");
+                        }
 
                         sb.Append(Encoding.UTF8.GetString(buffer.Array!, 0, result.Count));
 
